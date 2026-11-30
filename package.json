@@ -1,16 +1,20 @@
 {
-  "name": "oh-bot",
+  "name": "thai-discord-bot-js",
   "version": "1.0.0",
-  "description": "Mahiru Auto Quest Discord Bot",
+  "description": "Thai Discord bot (help/moderation/roles/tickets/verify/confess/voice/emoji) — single-file discord.js v14 port",
+  "type": "module",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
-  },
-  "dependencies": {
-    "discord.js": "^14.16.3",
-    "dotenv": "^16.4.7"
+    "start": "node index.js",
+    "dev": "node --watch index.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.17.0"
+  },
+  "dependencies": {
+    "@discordjs/voice": "^0.18.0",
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.4.5",
+    "libsodium-wrappers": "^0.7.15"
   }
 }
