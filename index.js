@@ -1,15 +1,11 @@
 /**
  * Thai Discord Bot — single-file ESM port (discord.js v14)
  * ----------------------------------------------------------
- * Ported from the original Python (discord.py + Components V2) project.
- * All cogs are merged into this one file: help/info, moderation, roles
- * (incl. 77-province roles), auto guild-tag role, verify, embed-system
- * tips, tickets, anonymous confessions, 24/7 voice + join/leave logging,
- * and custom emoji creation.
+ * UI style: Components V2 Container with no accent bar, a ### title,
+ * a small divider, body text — and buttons / select menus placed
+ * OUTSIDE the container (top-level), like the Verification panel.
  *
- * Requires discord.js >= 14.18.0 (Components V2 builders: Container,
- * TextDisplay, Section, Separator, Thumbnail, MediaGallery) and
- * @discordjs/voice + an encryption lib for the 24/7 voice feature.
+ * Requires discord.js >= 14.18.0 and @discordjs/voice + an encryption lib.
  *
  * Run:
  *   npm install
@@ -65,7 +61,7 @@ const TOKEN = process.env.DISCORD_TOKEN;
 const DEV_GUILD_ID = process.env.DEV_GUILD_ID || null; // optional: instant command sync for one guild while developing
 const BOT_VERSION = '1.0.0';
 
-const COLOR_PRIMARY = 0x5865f2; // blurple
+const COLOR_PRIMARY = 0x5865f2; // blurple (used only for /progress webhook test embed fallback)
 const COLOR_SUCCESS = 0x57f287;
 const COLOR_DANGER = 0xed4245;
 const COLOR_WARNING = 0xfee75c;
@@ -143,6 +139,25 @@ const storage = {
 /* ------------------------------------------------------------------ */
 /* Components V2 helpers                                               */
 /* ------------------------------------------------------------------ */
+
+// Base look for every panel: no accent bar, "### title", small divider, body text.
+function panelContainer(title, desc) {
+    const container = new ContainerBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${title}`))
+        .addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+    if (desc) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(desc));
+    return container;
+}
+
+// Container with only text (no title/divider) — for one-line log messages
+function plainContainer(text) {
+    return new ContainerBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+}
+
+// Buttons / select menus go in a top-level action row, outside the container
+function row(...components) {
+    return new ActionRowBuilder().addComponents(...components);
+}
 
 function statusContainer(title, desc, color = COLOR_SUCCESS) {
     return new ContainerBuilder()
@@ -225,106 +240,67 @@ function helpBodyText(rows) {
     return rows.map(([n, d]) => `**\`${n}\`**\n${d}`).join('\n');
 }
 
-function buildHelpContainer(sectionIndex = 0) {
+function buildHelpComponents(sectionIndex = 0) {
     const [title, rows] = HELP_SECTIONS[sectionIndex];
     const select = new StringSelectMenuBuilder()
         .setCustomId('help_category_select')
         .setPlaceholder('เลือกหมวดคำสั่ง...')
-        .addOptions(HELP_SECTIONS.map((s, i) => ({ label: s[0], value: String(i) })));
+        .addOptions(HELP_SECTIONS.map((s, i) => ({ label: s[0], value: String(i), default: i === sectionIndex })));
 
-    return new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('## เมนูช่วยเหลือ'))
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 📖 ${title}`))
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(helpBodyText(rows)))
-        .addActionRowComponents(new ActionRowBuilder().addComponents(select));
+    return [panelContainer('เมนูช่วยเหลือ', `**📖 ${title}**\n\n${helpBodyText(rows)}`), row(select)];
 }
 
 /* ------------------------------------------------------------------ */
 /* Persistent panel builders (verify / ticket / confess / province)    */
+/* Each returns an array: [container, ...actionRows]                    */
 /* ------------------------------------------------------------------ */
 
-function buildVerifyContainer() {
-    const button = new ButtonBuilder()
-        .setCustomId('verify_button')
-        .setLabel('ยืนยันตัวตน')
-        .setEmoji('✅')
-        .setStyle(ButtonStyle.Success);
-
-    return new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent('## ✅ ยืนยันตัวตน\nกดปุ่มด้านล่างเพื่อยืนยันตัวตนและรับสิทธิ์เข้าถึงเซิร์ฟเวอร์'),
-        )
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addActionRowComponents(new ActionRowBuilder().addComponents(button));
+function buildVerifyComponents(roleId) {
+    return [
+        panelContainer('Verification', `Click the button below to verify and get the <@&${roleId}> role.`),
+        row(new ButtonBuilder().setCustomId('verify_button').setLabel('Verify').setEmoji('✅').setStyle(ButtonStyle.Success)),
+    ];
 }
 
-function buildTicketPanelContainer() {
-    const button = new ButtonBuilder()
-        .setCustomId('ticket_open')
-        .setLabel('เปิด Ticket')
-        .setEmoji('🎫')
-        .setStyle(ButtonStyle.Primary);
-
-    return new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('## 🎫 ระบบ Ticket\nกดปุ่มด้านล่างเพื่อติดต่อทีมงาน'))
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addActionRowComponents(new ActionRowBuilder().addComponents(button));
+function buildTicketPanelComponents() {
+    return [
+        panelContainer('ระบบ Ticket', 'กดปุ่มด้านล่างเพื่อติดต่อทีมงาน'),
+        row(new ButtonBuilder().setCustomId('ticket_open').setLabel('เปิด Ticket').setEmoji('🎫').setStyle(ButtonStyle.Primary)),
+    ];
 }
 
-function buildTicketChannelContainer(userMention) {
-    const claim = new ButtonBuilder().setCustomId('ticket_claim').setLabel('รับเรื่อง').setEmoji('🙋').setStyle(ButtonStyle.Secondary);
-    const close = new ButtonBuilder().setCustomId('ticket_close').setLabel('ปิด Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger);
-
-    return new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(
-                `## 🎫 Ticket ของ ${userMention}\nทีมงานจะเข้ามาช่วยเหลือคุณโดยเร็วที่สุด กรุณาอธิบายปัญหาหรือคำขอของคุณ`,
-            ),
-        )
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addActionRowComponents(new ActionRowBuilder().addComponents(claim, close));
+function buildTicketChannelComponents(userMention, supportRoleId) {
+    const desc =
+        (supportRoleId ? `<@&${supportRoleId}>\n` : '') +
+        'ทีมงานจะเข้ามาช่วยเหลือคุณโดยเร็วที่สุด กรุณาอธิบายปัญหาหรือคำขอของคุณ';
+    return [
+        panelContainer(`Ticket ของ ${userMention}`, desc),
+        row(
+            new ButtonBuilder().setCustomId('ticket_claim').setLabel('รับเรื่อง').setEmoji('🙋').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId('ticket_close').setLabel('ปิด Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger),
+        ),
+    ];
 }
 
-function buildConfessPanelContainer() {
-    const button = new ButtonBuilder()
-        .setCustomId('confess_open_modal')
-        .setLabel('ฝากบอก')
-        .setEmoji('🤫')
-        .setStyle(ButtonStyle.Primary);
-
-    return new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent('## 🤫 ฝากบอก\nกดปุ่มด้านล่างเพื่อฝากบอกแบบไม่ระบุตัวตน ข้อความของคุณจะไม่แสดงชื่อผู้ส่ง'),
-        )
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addActionRowComponents(new ActionRowBuilder().addComponents(button));
+function buildConfessPanelComponents() {
+    return [
+        panelContainer('ฝากบอก', 'กดปุ่มด้านล่างเพื่อฝากบอกแบบไม่ระบุตัวตน ข้อความของคุณจะไม่แสดงชื่อผู้ส่ง'),
+        row(new ButtonBuilder().setCustomId('confess_open_modal').setLabel('ฝากบอก').setEmoji('🤫').setStyle(ButtonStyle.Primary)),
+    ];
 }
 
-function buildProvinceRoleContainer() {
-    const container = new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent('## 🇹🇭 เลือกยศจังหวัดของคุณ\nเลือกจังหวัดที่ต้องการจากเมนูด้านล่าง (เลือกได้จากทุกกลุ่ม)'),
-        )
-        .addSeparatorComponents(new SeparatorBuilder());
-
-    chunk(THAI_PROVINCES, PROVINCE_CHUNK_SIZE).forEach((group, i) => {
-        const select = new StringSelectMenuBuilder()
-            .setCustomId(`province_select_${i}`)
-            .setPlaceholder(`จังหวัด (กลุ่มที่ ${i + 1})...`)
-            .setMinValues(0)
-            .setMaxValues(group.length)
-            .addOptions(group.map((p) => ({ label: p, value: p })));
-        container.addActionRowComponents(new ActionRowBuilder().addComponents(select));
-    });
-
-    return container;
+function buildProvinceRoleComponents() {
+    const rows = chunk(THAI_PROVINCES, PROVINCE_CHUNK_SIZE).map((group, i) =>
+        row(
+            new StringSelectMenuBuilder()
+                .setCustomId(`province_select_${i}`)
+                .setPlaceholder(`จังหวัด (กลุ่มที่ ${i + 1})...`)
+                .setMinValues(0)
+                .setMaxValues(group.length)
+                .addOptions(group.map((p) => ({ label: p, value: p }))),
+        ),
+    );
+    return [panelContainer('เลือกยศจังหวัดของคุณ', 'เลือกจังหวัดที่ต้องการจากเมนูด้านล่าง (เลือกได้จากทุกกลุ่ม)'), ...rows];
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,55 +328,40 @@ function toggleButton(customId, label, enabled) {
         .setStyle(enabled ? ButtonStyle.Success : ButtonStyle.Secondary);
 }
 
-function buildProgressContainer(state) {
+function buildProgressComponents(state) {
     const statusText = state.tracking ? '🟢 กำลังติดตาม' : '⚪ ยังไม่ได้เริ่มติดตาม';
 
-    const container = new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('## 📈 แผงติดตามความคืบหน้า'))
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(
-                '**แจ้งเตือนรายวัน**\nส่งข้อความแจ้งเตือนทาง DM หาคุณทุกวัน',
-            ),
-        )
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(
-                '**แจ้งเตือนเมื่อรับรางวัลได้**\nบอทจะทักคุณทันทีที่ถึงรอบรับรางวัลถัดไป',
-            ),
-        )
-        .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
-                toggleButton('progress_toggle_daily', 'แจ้งเตือนรายวัน', state.dailyReminder),
-                toggleButton('progress_toggle_claim', 'แจ้งเตือนรับรางวัล', state.claimNotify),
-            ),
-        )
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 📊 สถิติกิจกรรม'))
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(
-                `สถานะ: **${statusText}**\n` +
-                    `แต้มที่เก็บได้ทั้งหมด: **${state.pointsCollected}**\n` +
-                    `XP ที่ได้รับทั้งหมด: **${state.xpEarned}**\n` +
-                    `Webhook: ${state.webhookUrl ? '✅ ตั้งค่าแล้ว' : '❌ ยังไม่ได้ตั้งค่า'}`,
-            ),
-        )
-        .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId('progress_toggle_tracking')
-                    .setLabel(state.tracking ? 'หยุดติดตาม' : 'เริ่มติดตาม')
-                    .setStyle(state.tracking ? ButtonStyle.Danger : ButtonStyle.Success),
-                new ButtonBuilder().setCustomId('progress_set_webhook').setLabel('ตั้งค่า Webhook').setStyle(ButtonStyle.Secondary),
-                new ButtonBuilder()
-                    .setCustomId('progress_test_webhook')
-                    .setLabel('ทดสอบ Webhook')
-                    .setStyle(ButtonStyle.Secondary)
-                    .setDisabled(!state.webhookUrl),
-            ),
-        );
+    const settings = panelContainer(
+        'แผงติดตามความคืบหน้า',
+        '**แจ้งเตือนรายวัน**\nส่งข้อความแจ้งเตือนทาง DM หาคุณทุกวัน\n\n' +
+            '**แจ้งเตือนเมื่อรับรางวัลได้**\nบอทจะทักคุณทันทีที่ถึงรอบรับรางวัลถัดไป',
+    );
+    const settingsRow = row(
+        toggleButton('progress_toggle_daily', 'แจ้งเตือนรายวัน', state.dailyReminder),
+        toggleButton('progress_toggle_claim', 'แจ้งเตือนรับรางวัล', state.claimNotify),
+    );
 
-    return container;
+    const stats = panelContainer(
+        'สถิติกิจกรรม',
+        `สถานะ: **${statusText}**\n` +
+            `แต้มที่เก็บได้ทั้งหมด: **${state.pointsCollected}**\n` +
+            `XP ที่ได้รับทั้งหมด: **${state.xpEarned}**\n` +
+            `Webhook: ${state.webhookUrl ? '✅ ตั้งค่าแล้ว' : '❌ ยังไม่ได้ตั้งค่า'}`,
+    );
+    const statsRow = row(
+        new ButtonBuilder()
+            .setCustomId('progress_toggle_tracking')
+            .setLabel(state.tracking ? 'หยุดติดตาม' : 'เริ่มติดตาม')
+            .setStyle(state.tracking ? ButtonStyle.Danger : ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('progress_set_webhook').setLabel('ตั้งค่า Webhook').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId('progress_test_webhook')
+            .setLabel('ทดสอบ Webhook')
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(!state.webhookUrl),
+    );
+
+    return [settings, settingsRow, stats, statsRow];
 }
 
 /* ------------------------------------------------------------------ */
@@ -412,7 +373,6 @@ const panelUploads = new Map();
 
 function buildPanelContainer({ title, image, code }) {
     return new ContainerBuilder()
-        .setAccentColor(COLOR_PRIMARY)
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${title}`))
         .addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small))
         .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(image)))
@@ -420,16 +380,19 @@ function buildPanelContainer({ title, image, code }) {
 }
 
 // Find the bot's latest /panel message (within the last 50 messages in the channel).
-// Panels created by other commands (verify/ticket/confess/etc.) always contain a
-// button row, so they're skipped here and /panel never accidentally edits them.
+// A /panel message is a single top-level container that holds a media gallery AND a ```lua code box,
+// so verify/ticket/confess/etc. panels (which have action rows) and /user replies are never matched.
 async function findPanel(channel) {
     const messages = await channel.messages.fetch({ limit: 50 });
-    return messages.find(
-        (m) =>
-            m.author.id === client.user.id &&
-            m.flags.has(MessageFlags.IsComponentsV2) &&
-            !m.components[0]?.components?.some((p) => p.type === ComponentType.ActionRow),
-    );
+    return messages.find((m) => {
+        if (m.author.id !== client.user.id || !m.flags.has(MessageFlags.IsComponentsV2)) return false;
+        if (m.components.length !== 1) return false;
+        const parts = m.components[0].components ?? [];
+        return (
+            parts.some((p) => p.type === ComponentType.MediaGallery) &&
+            parts.some((p) => p.type === ComponentType.TextDisplay && p.content?.startsWith('```lua'))
+        );
+    });
 }
 
 // Read the current values of an existing panel message to prefill the edit modal
@@ -640,7 +603,7 @@ const client = new Client({
 
 const commandHandlers = {
     async help(interaction) {
-        await interaction.reply({ components: [buildHelpContainer(0)], flags: MessageFlags.IsComponentsV2 });
+        await interaction.reply({ components: buildHelpComponents(0), flags: MessageFlags.IsComponentsV2 });
     },
 
     async info(interaction) {
@@ -652,7 +615,7 @@ const commandHandlers = {
 
         const section = new SectionBuilder()
             .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`## ${client.user.username}`),
+                new TextDisplayBuilder().setContent(`### ${client.user.username}`),
                 new TextDisplayBuilder().setContent(
                     `เวอร์ชันบอท: \`${BOT_VERSION}\`\n` +
                         `เซิร์ฟเวอร์ทั้งหมด: **${client.guilds.cache.size}**\n` +
@@ -663,7 +626,7 @@ const commandHandlers = {
             )
             .setThumbnailAccessory(new ThumbnailBuilder().setURL(client.user.displayAvatarURL()));
 
-        const container = new ContainerBuilder().setAccentColor(COLOR_PRIMARY).addSectionComponents(section);
+        const container = new ContainerBuilder().addSectionComponents(section);
         await interaction.reply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     },
 
@@ -674,7 +637,7 @@ const commandHandlers = {
 
         const section = new SectionBuilder()
             .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`## ${guild.name}`),
+                new TextDisplayBuilder().setContent(`### ${guild.name}`),
                 new TextDisplayBuilder().setContent(
                     `เจ้าของ: <@${guild.ownerId}>\n` +
                         `สมาชิกทั้งหมด: **${guild.memberCount}**\n` +
@@ -686,7 +649,7 @@ const commandHandlers = {
             );
         if (guild.iconURL()) section.setThumbnailAccessory(new ThumbnailBuilder().setURL(guild.iconURL()));
 
-        const container = new ContainerBuilder().setAccentColor(COLOR_PRIMARY).addSectionComponents(section);
+        const container = new ContainerBuilder().addSectionComponents(section);
         await interaction.reply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     },
 
@@ -701,7 +664,7 @@ const commandHandlers = {
 
         const section = new SectionBuilder()
             .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`## ${member.user.tag}`),
+                new TextDisplayBuilder().setContent(`### ${member.user.tag}`),
                 new TextDisplayBuilder().setContent(
                     `ID: \`${member.id}\`\n` +
                         `เข้าเซิร์ฟเวอร์เมื่อ: <t:${Math.floor(member.joinedTimestamp / 1000)}:R>\n` +
@@ -711,9 +674,9 @@ const commandHandlers = {
             )
             .setThumbnailAccessory(new ThumbnailBuilder().setURL(member.displayAvatarURL()));
 
-        const container = new ContainerBuilder().setAccentColor(COLOR_PRIMARY).addSectionComponents(section);
+        const container = new ContainerBuilder().addSectionComponents(section);
         if (fetchedUser.bannerURL()) {
-            container.addSeparatorComponents(new SeparatorBuilder());
+            container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
             container.addMediaGalleryComponents(
                 new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(fetchedUser.bannerURL({ size: 1024 }))),
             );
@@ -880,7 +843,7 @@ const commandHandlers = {
         if (missing.length) {
             return interaction.reply(statusReply('ยังไม่มียศจังหวัด', 'กรุณารันคำสั่ง `/สร้างยศ77` ก่อนใช้งานเมนูนี้', COLOR_DANGER, true));
         }
-        await interaction.reply({ components: [buildProvinceRoleContainer()], flags: MessageFlags.IsComponentsV2 });
+        await interaction.reply({ components: buildProvinceRoleComponents(), flags: MessageFlags.IsComponentsV2 });
     },
 
     async autoguildtag(interaction) {
@@ -901,30 +864,27 @@ const commandHandlers = {
         const role = interaction.options.getRole('role', true);
         const channel = interaction.options.getChannel('channel') || interaction.channel;
         storage.setValue(interaction.guildId, 'verify_role_id', role.id);
-        await channel.send({ components: [buildVerifyContainer()], flags: MessageFlags.IsComponentsV2 });
+        await channel.send({
+            components: buildVerifyComponents(role.id),
+            flags: MessageFlags.IsComponentsV2,
+            allowedMentions: { parse: [] }, // show the role mention without pinging anyone
+        });
         await interaction.reply(statusReply('ติดตั้งสำเร็จ', `ระบบยืนยันตัวตนถูกส่งไปที่ ${channel} แล้ว`, COLOR_SUCCESS, true));
     },
 
     async embedsystem(interaction) {
         if (await denyIfMissingPerm(interaction, PermissionFlagsBits.ManageGuild)) return;
-        const container = new ContainerBuilder()
-            .setAccentColor(COLOR_PRIMARY)
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent('## 🔒 ป้องกันการใช้แอปภายนอก (External Apps) ในห้องนี้'))
-            .addSeparatorComponents(new SeparatorBuilder())
-            .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(
-                    '1. ไปที่ **ตั้งค่าห้อง (Edit Channel)** ของห้องที่ต้องการ\n' +
-                        '2. เลือกแท็บ **สิทธิ์ (Permissions)**\n' +
-                        '3. เพิ่มยศหรือ `@everyone` แล้วปิดสิทธิ์ **Use External Apps**\n' +
-                        '4. บันทึกการตั้งค่า — สมาชิกในห้องนี้จะไม่สามารถใช้ apps/integrations ภายนอก (เช่นบอทอื่นที่ผูกกับข้อความ) ได้อีก',
-                ),
-            )
-            .addSeparatorComponents(new SeparatorBuilder())
-            .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(
-                    '-# เคล็ดลับ: ปิดสิทธิ์นี้ในห้องที่ไม่ต้องการให้มีปุ่ม/embed จากแอปภายนอกปรากฏ แต่ embed จากบอทของเซิร์ฟเวอร์เอง (เช่นบอทนี้) จะไม่ได้รับผลกระทบ',
-                ),
-            );
+        const container = panelContainer(
+            'ป้องกันการใช้แอปภายนอก (External Apps) ในห้องนี้',
+            '1. ไปที่ **ตั้งค่าห้อง (Edit Channel)** ของห้องที่ต้องการ\n' +
+                '2. เลือกแท็บ **สิทธิ์ (Permissions)**\n' +
+                '3. เพิ่มยศหรือ `@everyone` แล้วปิดสิทธิ์ **Use External Apps**\n' +
+                '4. บันทึกการตั้งค่า — สมาชิกในห้องนี้จะไม่สามารถใช้ apps/integrations ภายนอก (เช่นบอทอื่นที่ผูกกับข้อความ) ได้อีก',
+        ).addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                '-# เคล็ดลับ: ปิดสิทธิ์นี้ในห้องที่ไม่ต้องการให้มีปุ่ม/embed จากแอปภายนอกปรากฏ แต่ embed จากบอทของเซิร์ฟเวอร์เอง (เช่นบอทนี้) จะไม่ได้รับผลกระทบ',
+            ),
+        );
         await interaction.reply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     },
 
@@ -937,7 +897,7 @@ const commandHandlers = {
             ticket_category_id: category ? category.id : null,
             ticket_support_role_id: supportRole ? supportRole.id : null,
         });
-        await channel.send({ components: [buildTicketPanelContainer()], flags: MessageFlags.IsComponentsV2 });
+        await channel.send({ components: buildTicketPanelComponents(), flags: MessageFlags.IsComponentsV2 });
         await interaction.reply(statusReply('ติดตั้งสำเร็จ', `ระบบ Ticket ถูกส่งไปที่ ${channel} แล้ว`, COLOR_SUCCESS, true));
     },
 
@@ -946,7 +906,7 @@ const commandHandlers = {
         const postChannel = interaction.options.getChannel('post_channel', true);
         const panelChannel = interaction.options.getChannel('panel_channel') || interaction.channel;
         storage.setValue(interaction.guildId, 'confess_channel_id', postChannel.id);
-        await panelChannel.send({ components: [buildConfessPanelContainer()], flags: MessageFlags.IsComponentsV2 });
+        await panelChannel.send({ components: buildConfessPanelComponents(), flags: MessageFlags.IsComponentsV2 });
         await interaction.reply(
             statusReply('ติดตั้งสำเร็จ', `ปุ่มฝากบอกถูกส่งไปที่ ${panelChannel}\nข้อความจะถูกโพสต์ที่ ${postChannel}`, COLOR_SUCCESS, true),
         );
@@ -1013,7 +973,7 @@ const commandHandlers = {
             const section = new SectionBuilder()
                 .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### สร้างอีโมจิสำเร็จ\n${newEmoji} \`:${newEmoji.name}:\``))
                 .setThumbnailAccessory(new ThumbnailBuilder().setURL(newEmoji.imageURL()));
-            const container = new ContainerBuilder().setAccentColor(COLOR_SUCCESS).addSectionComponents(section);
+            const container = new ContainerBuilder().addSectionComponents(section);
             await interaction.followUp({ components: [container], flags: MessageFlags.IsComponentsV2 });
         } catch (err) {
             await interaction.followUp(statusReply('สร้างอีโมจิไม่สำเร็จ', `เกิดข้อผิดพลาด: ${err.message}`, COLOR_DANGER));
@@ -1051,7 +1011,7 @@ const commandHandlers = {
     async progress(interaction) {
         const state = getProgressState(interaction.guildId, interaction.user.id);
         await interaction.reply({
-            components: [buildProgressContainer(state)],
+            components: buildProgressComponents(state),
             flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
         });
     },
@@ -1096,8 +1056,9 @@ async function handleButton(interaction) {
                 allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels],
             },
         ];
-        if (supportRoleId && guild.roles.cache.has(supportRoleId)) {
-            overwrites.push({ id: supportRoleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] });
+        const validSupportRole = supportRoleId && guild.roles.cache.has(supportRoleId) ? supportRoleId : null;
+        if (validSupportRole) {
+            overwrites.push({ id: validSupportRole, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] });
         }
 
         const channel = await guild.channels.create({
@@ -1109,9 +1070,9 @@ async function handleButton(interaction) {
             reason: 'เปิด ticket ใหม่',
         });
 
+        // NOTE: Components V2 messages cannot use `content`, so the support-role mention lives inside the container text
         await channel.send({
-            content: supportRoleId ? `<@&${supportRoleId}>` : undefined,
-            components: [buildTicketChannelContainer(interaction.user.toString())],
+            components: buildTicketChannelComponents(interaction.user.toString(), validSupportRole),
             flags: MessageFlags.IsComponentsV2,
         });
         return interaction.reply({ content: `เปิด ticket แล้ว: ${channel}`, flags: MessageFlags.Ephemeral });
@@ -1155,23 +1116,25 @@ async function handleButton(interaction) {
 
         const guildId = interaction.guildId;
         const userId = interaction.user.id;
+        const refresh = () =>
+            interaction.update({ components: buildProgressComponents(getProgressState(guildId, userId)), flags: MessageFlags.IsComponentsV2 });
 
         if (id === 'progress_toggle_daily') {
             const state = getProgressState(guildId, userId);
             storage.setUser(guildId, userId, PROGRESS_NS, { dailyReminder: !state.dailyReminder });
-            return interaction.update({ components: [buildProgressContainer(getProgressState(guildId, userId))], flags: MessageFlags.IsComponentsV2 });
+            return refresh();
         }
 
         if (id === 'progress_toggle_claim') {
             const state = getProgressState(guildId, userId);
             storage.setUser(guildId, userId, PROGRESS_NS, { claimNotify: !state.claimNotify });
-            return interaction.update({ components: [buildProgressContainer(getProgressState(guildId, userId))], flags: MessageFlags.IsComponentsV2 });
+            return refresh();
         }
 
         if (id === 'progress_toggle_tracking') {
             const state = getProgressState(guildId, userId);
             storage.setUser(guildId, userId, PROGRESS_NS, { tracking: !state.tracking });
-            return interaction.update({ components: [buildProgressContainer(getProgressState(guildId, userId))], flags: MessageFlags.IsComponentsV2 });
+            return refresh();
         }
 
         if (id === 'progress_set_webhook') {
@@ -1210,7 +1173,7 @@ async function handleButton(interaction) {
 async function handleSelect(interaction) {
     if (interaction.customId === 'help_category_select') {
         const idx = parseInt(interaction.values[0], 10);
-        return interaction.update({ components: [buildHelpContainer(idx)], flags: MessageFlags.IsComponentsV2 });
+        return interaction.update({ components: buildHelpComponents(idx), flags: MessageFlags.IsComponentsV2 });
     }
 
     if (interaction.customId.startsWith('province_select_')) {
@@ -1251,10 +1214,8 @@ async function handleModal(interaction) {
         storage.setValue(interaction.guildId, 'confess_counter', number);
 
         const text = interaction.fields.getTextInputValue('confess_text');
-        const container = new ContainerBuilder()
-            .setAccentColor(COLOR_PRIMARY)
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 🤫 ฝากบอก #${number}\n${text}`));
-        await channel.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
+        const container = panelContainer(`ฝากบอก #${number}`, text);
+        await channel.send({ components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } });
         return interaction.reply({ content: 'ส่งข้อความของคุณแบบไม่ระบุตัวตนแล้ว ✅', flags: MessageFlags.Ephemeral });
     }
 
@@ -1416,8 +1377,9 @@ client.on(Events.VoiceStateUpdate, async (before, after) => {
     }
     if (!text) return;
 
-    const container = new ContainerBuilder().setAccentColor(COLOR_PRIMARY).addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
-    await logChannel.send({ components: [container], flags: MessageFlags.IsComponentsV2 }).catch(() => {});
+    await logChannel
+        .send({ components: [plainContainer(text)], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } })
+        .catch(() => {});
 });
 
 /* ------------------------------------------------------------------ */
