@@ -127,6 +127,17 @@ const storage = {
     setValue(guildId, key, value) {
         storage.setGuild(guildId, { [key]: value });
     },
+    // per-user state, namespaced under each guild (e.g. the /progress panel below)
+    getUser(guildId, userId, namespace) {
+        const bucket = storage.getGuild(guildId)[namespace] || {};
+        return bucket[String(userId)] || {};
+    },
+    setUser(guildId, userId, namespace, updates) {
+        const bucket = storage.getGuild(guildId)[namespace] || {};
+        bucket[String(userId)] = { ...(bucket[String(userId)] || {}), ...updates };
+        storage.setValue(guildId, namespace, bucket);
+        return bucket[String(userId)];
+    },
 };
 
 /* ------------------------------------------------------------------ */
@@ -312,6 +323,82 @@ function buildProvinceRoleContainer() {
             .addOptions(group.map((p) => ({ label: p, value: p })));
         container.addActionRowComponents(new ActionRowBuilder().addComponents(select));
     });
+
+    return container;
+}
+
+/* ------------------------------------------------------------------ */
+/* /progress — personal progress panel (toggles + stats + webhook)     */
+/* ------------------------------------------------------------------ */
+
+const PROGRESS_NS = 'progress'; // storage namespace
+
+function getProgressState(guildId, userId) {
+    return {
+        dailyReminder: false,
+        claimNotify: false,
+        tracking: false,
+        pointsCollected: 0,
+        xpEarned: 0,
+        webhookUrl: null,
+        ...storage.getUser(guildId, userId, PROGRESS_NS),
+    };
+}
+
+function toggleButton(customId, label, enabled) {
+    return new ButtonBuilder()
+        .setCustomId(customId)
+        .setLabel(`${label}: ${enabled ? 'เปิด' : 'ปิด'}`)
+        .setStyle(enabled ? ButtonStyle.Success : ButtonStyle.Secondary);
+}
+
+function buildProgressContainer(state) {
+    const statusText = state.tracking ? '🟢 กำลังติดตาม' : '⚪ ยังไม่ได้เริ่มติดตาม';
+
+    const container = new ContainerBuilder()
+        .setAccentColor(COLOR_PRIMARY)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('## 📈 แผงติดตามความคืบหน้า'))
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                '**แจ้งเตือนรายวัน**\nส่งข้อความแจ้งเตือนทาง DM หาคุณทุกวัน',
+            ),
+        )
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                '**แจ้งเตือนเมื่อรับรางวัลได้**\nบอทจะทักคุณทันทีที่ถึงรอบรับรางวัลถัดไป',
+            ),
+        )
+        .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+                toggleButton('progress_toggle_daily', 'แจ้งเตือนรายวัน', state.dailyReminder),
+                toggleButton('progress_toggle_claim', 'แจ้งเตือนรับรางวัล', state.claimNotify),
+            ),
+        )
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 📊 สถิติกิจกรรม'))
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                `สถานะ: **${statusText}**\n` +
+                    `แต้มที่เก็บได้ทั้งหมด: **${state.pointsCollected}**\n` +
+                    `XP ที่ได้รับทั้งหมด: **${state.xpEarned}**\n` +
+                    `Webhook: ${state.webhookUrl ? '✅ ตั้งค่าแล้ว' : '❌ ยังไม่ได้ตั้งค่า'}`,
+            ),
+        )
+        .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId('progress_toggle_tracking')
+                    .setLabel(state.tracking ? 'หยุดติดตาม' : 'เริ่มติดตาม')
+                    .setStyle(state.tracking ? ButtonStyle.Danger : ButtonStyle.Success),
+                new ButtonBuilder().setCustomId('progress_set_webhook').setLabel('ตั้งค่า Webhook').setStyle(ButtonStyle.Secondary),
+                new ButtonBuilder()
+                    .setCustomId('progress_test_webhook')
+                    .setLabel('ทดสอบ Webhook')
+                    .setStyle(ButtonStyle.Secondary)
+                    .setDisabled(!state.webhookUrl),
+            ),
+        );
 
     return container;
 }
@@ -526,6 +613,11 @@ const commandBuilders = [
         .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
         .addAttachmentOption((o) => o.setName('file').setDescription('รูปภาพ/GIF จากเครื่องของคุณ'))
         .addBooleanOption((o) => o.setName('new').setDescription('ส่งพาเนลใหม่แทนการแก้ไขพาเนลล่าสุด')),
+
+    new SlashCommandBuilder()
+        .setName('progress')
+        .setDescription('เปิดแผงติดตามความคืบหน้าและสถิติส่วนตัวของคุณ')
+        .setDMPermission(false),
 ];
 
 /* ------------------------------------------------------------------ */
@@ -955,6 +1047,14 @@ const commandHandlers = {
                 ),
         );
     },
+
+    async progress(interaction) {
+        const state = getProgressState(interaction.guildId, interaction.user.id);
+        await interaction.reply({
+            components: [buildProgressContainer(state)],
+            flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+        });
+    },
 };
 
 /* ------------------------------------------------------------------ */
@@ -1045,6 +1145,66 @@ async function handleButton(interaction) {
         modal.addComponents(new ActionRowBuilder().addComponents(text));
         return interaction.showModal(modal);
     }
+
+    if (id.startsWith('progress_')) {
+        // this panel is ephemeral/personal, so only the original invoker ever sees these buttons —
+        // still, confirm identity defensively in case that ever changes
+        if (interaction.message.interaction?.user && interaction.message.interaction.user.id !== interaction.user.id) {
+            return interaction.reply({ content: 'นี่ไม่ใช่แผงของคุณ', flags: MessageFlags.Ephemeral });
+        }
+
+        const guildId = interaction.guildId;
+        const userId = interaction.user.id;
+
+        if (id === 'progress_toggle_daily') {
+            const state = getProgressState(guildId, userId);
+            storage.setUser(guildId, userId, PROGRESS_NS, { dailyReminder: !state.dailyReminder });
+            return interaction.update({ components: [buildProgressContainer(getProgressState(guildId, userId))], flags: MessageFlags.IsComponentsV2 });
+        }
+
+        if (id === 'progress_toggle_claim') {
+            const state = getProgressState(guildId, userId);
+            storage.setUser(guildId, userId, PROGRESS_NS, { claimNotify: !state.claimNotify });
+            return interaction.update({ components: [buildProgressContainer(getProgressState(guildId, userId))], flags: MessageFlags.IsComponentsV2 });
+        }
+
+        if (id === 'progress_toggle_tracking') {
+            const state = getProgressState(guildId, userId);
+            storage.setUser(guildId, userId, PROGRESS_NS, { tracking: !state.tracking });
+            return interaction.update({ components: [buildProgressContainer(getProgressState(guildId, userId))], flags: MessageFlags.IsComponentsV2 });
+        }
+
+        if (id === 'progress_set_webhook') {
+            const modal = new ModalBuilder().setCustomId('progress_webhook_modal').setTitle('ตั้งค่า Webhook');
+            const input = new TextInputBuilder()
+                .setCustomId('webhook_url')
+                .setLabel('ลิงก์ Webhook ของ Discord')
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('https://discord.com/api/webhooks/...')
+                .setRequired(true);
+            modal.addComponents(new ActionRowBuilder().addComponents(input));
+            return interaction.showModal(modal);
+        }
+
+        if (id === 'progress_test_webhook') {
+            const state = getProgressState(guildId, userId);
+            if (!state.webhookUrl) return interaction.reply({ content: 'ยังไม่ได้ตั้งค่า Webhook', flags: MessageFlags.Ephemeral });
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            try {
+                const res = await fetch(state.webhookUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        embeds: [{ title: '✅ ทดสอบ Webhook สำเร็จ', description: `ส่งโดย ${interaction.user.tag} จากแผงติดตามความคืบหน้า`, color: COLOR_SUCCESS }],
+                    }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return interaction.followUp({ content: 'ส่งข้อความทดสอบไปที่ Webhook แล้ว ✅', flags: MessageFlags.Ephemeral });
+            } catch (err) {
+                return interaction.followUp({ content: `ส่งไม่สำเร็จ: ${err.message}`, flags: MessageFlags.Ephemeral });
+            }
+        }
+    }
 }
 
 async function handleSelect(interaction) {
@@ -1096,6 +1256,19 @@ async function handleModal(interaction) {
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 🤫 ฝากบอก #${number}\n${text}`));
         await channel.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
         return interaction.reply({ content: 'ส่งข้อความของคุณแบบไม่ระบุตัวตนแล้ว ✅', flags: MessageFlags.Ephemeral });
+    }
+
+    if (interaction.customId === 'progress_webhook_modal') {
+        const url = interaction.fields.getTextInputValue('webhook_url').trim();
+        const valid = /^https:\/\/(canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(url);
+        if (!valid) {
+            return interaction.reply({ content: '❌ ลิงก์ไม่ถูกต้อง กรุณาใช้ลิงก์ Webhook ของ Discord เท่านั้น', flags: MessageFlags.Ephemeral });
+        }
+        storage.setUser(interaction.guildId, interaction.user.id, PROGRESS_NS, { webhookUrl: url });
+        return interaction.reply({
+            content: 'บันทึก Webhook เรียบร้อย ✅ พิมพ์ `/progress` อีกครั้งเพื่อดูแผงที่อัปเดต',
+            flags: MessageFlags.Ephemeral,
+        });
     }
 
     if (interaction.customId.startsWith('panel:')) {
