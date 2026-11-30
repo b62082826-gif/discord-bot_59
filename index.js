@@ -84,6 +84,83 @@ const PROVINCE_ROLE_PREFIX = ''; // set e.g. "จังหวัด " if you wan
 const PROVINCE_CHUNK_SIZE = 25; // Discord select menus allow at most 25 options
 
 /* ------------------------------------------------------------------ */
+/* Application emojis (oh_*) — uploaded in the Developer Portal        */
+/* ------------------------------------------------------------------ */
+
+// IDs copied from the portal. On startup the bot also fetches its application emojis and
+// resolves them BY NAME (see ClientReady), so a mistyped ID here is corrected automatically.
+// Keys are the emoji names without the "oh_" prefix.
+const EMOJI_IDS = {
+    help: '1573875933469745232',
+    check: '1573875930806493284',
+    partner: '1573875928461742140',
+    bug: '1573875926075310080',
+    glance: '1573875923093037167',
+    info: '1573875920429908059',
+    web: '1573875917867188254',
+    community: '1573875915165933620',
+    key: '1573875912087183573',
+    policy: '1573875909663137852',
+    pings: '1573875907016532068',
+    update: '1573875903895699537',
+    use: '1573875901114875935',
+    data: '1573875897029623899',
+    support: '1573875894471106781',
+    staff: '1573875892072087602',
+    apply: '1573875889111040030',
+    premium: '1573875886271496223',
+    enforce: '1573875884362960977',
+    announce: '1573875882035253248',
+    ticket: '1573875879430324305',
+    bolt: '1573875877127917568',
+    steps: '1573875874120335441',
+    wait: '1573875871461281902',
+    script: '1573875868978253834',
+    cart: '1573875866608476210',
+    tos: '1573875864184299641',
+    link: '1573875861164265472',
+    rules: '1573875858421055498',
+    tiktok: '1573875855552155729',
+    privacy: '1573875852628983941',
+    giveaway: '1573875849889845348',
+    paypal: '1573875847037845557',
+    mobile: '1573875844965859490',
+    card: '1573875841295712368',
+    youtube: '1573875838582263909',
+};
+
+// Unicode shown if an application emoji is missing (e.g. the bot is not the app that owns them)
+const EMOJI_FALLBACK = {
+    help: '❓', check: '✅', partner: '🤝', bug: '🐛', glance: '👀', info: 'ℹ️', web: '🌐', community: '👥',
+    key: '🔑', policy: '🛡️', pings: '🔔', update: '🔄', use: '⚠️', data: '🗄️', support: '🎧', staff: '👤',
+    apply: '📋', premium: '👑', enforce: '🔨', announce: '📢', ticket: '🎫', bolt: '⚡', steps: '📝',
+    wait: '⏳', script: '📜', cart: '🛒', tos: '📄', link: '🔗', rules: '📜', tiktok: '🎵', privacy: '🔒',
+    giveaway: '🎁', paypal: '💳', mobile: '📱', card: '💳', youtube: '▶️',
+};
+
+const appEmojis = new Map(); // "oh_check" -> { id, name, animated }, filled on ClientReady
+
+function emojiData(key) {
+    const name = `oh_${key}`;
+    const found = appEmojis.get(name);
+    if (found) return found;
+    const id = EMOJI_IDS[key];
+    return id ? { id, name, animated: false } : null;
+}
+
+// Emoji for message text: <:oh_check:123...>
+function E(key) {
+    const d = emojiData(key);
+    return d ? `<${d.animated ? 'a' : ''}:${d.name}:${d.id}>` : EMOJI_FALLBACK[key] ?? '';
+}
+
+// Emoji for buttons / select options: { id, name, animated }
+function btnEmoji(key) {
+    const d = emojiData(key);
+    return d ? { id: d.id, name: d.name, animated: d.animated } : EMOJI_FALLBACK[key];
+}
+
+/* ------------------------------------------------------------------ */
 /* Storage — tiny JSON key/value store namespaced per guild            */
 /* ------------------------------------------------------------------ */
 
@@ -160,9 +237,10 @@ function row(...components) {
 }
 
 function statusContainer(title, desc, color = COLOR_SUCCESS) {
+    const icon = color === COLOR_DANGER ? E('use') : color === COLOR_WARNING ? E('info') : E('check');
     return new ContainerBuilder()
         .setAccentColor(color)
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${title}\n${desc}`));
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${icon} ${title}\n${desc}`));
 }
 
 function statusReply(title, desc, color = COLOR_SUCCESS, ephemeral = false) {
@@ -240,14 +318,26 @@ function helpBodyText(rows) {
     return rows.map(([n, d]) => `**\`${n}\`**\n${d}`).join('\n');
 }
 
+const HELP_ICONS = ['info', 'enforce', 'key', 'community']; // one emoji per HELP_SECTIONS entry
+
 function buildHelpComponents(sectionIndex = 0) {
     const [title, rows] = HELP_SECTIONS[sectionIndex];
     const select = new StringSelectMenuBuilder()
         .setCustomId('help_category_select')
         .setPlaceholder('เลือกหมวดคำสั่ง...')
-        .addOptions(HELP_SECTIONS.map((s, i) => ({ label: s[0], value: String(i), default: i === sectionIndex })));
+        .addOptions(
+            HELP_SECTIONS.map((s, i) => ({
+                label: s[0],
+                value: String(i),
+                emoji: btnEmoji(HELP_ICONS[i]),
+                default: i === sectionIndex,
+            })),
+        );
 
-    return [panelContainer('เมนูช่วยเหลือ', `**📖 ${title}**\n\n${helpBodyText(rows)}`), row(select)];
+    return [
+        panelContainer(`${E('help')} เมนูช่วยเหลือ`, `**${E(HELP_ICONS[sectionIndex])} ${title}**\n\n${helpBodyText(rows)}`),
+        row(select),
+    ];
 }
 
 /* ------------------------------------------------------------------ */
@@ -258,14 +348,14 @@ function buildHelpComponents(sectionIndex = 0) {
 function buildVerifyComponents(roleId) {
     return [
         panelContainer('Verification', `Click the button below to verify and get the <@&${roleId}> role.`),
-        row(new ButtonBuilder().setCustomId('verify_button').setLabel('Verify').setEmoji('✅').setStyle(ButtonStyle.Success)),
+        row(new ButtonBuilder().setCustomId('verify_button').setLabel('Verify').setEmoji(btnEmoji('check')).setStyle(ButtonStyle.Success)),
     ];
 }
 
 function buildTicketPanelComponents() {
     return [
-        panelContainer('ระบบ Ticket', 'กดปุ่มด้านล่างเพื่อติดต่อทีมงาน'),
-        row(new ButtonBuilder().setCustomId('ticket_open').setLabel('เปิด Ticket').setEmoji('🎫').setStyle(ButtonStyle.Primary)),
+        panelContainer(`${E('ticket')} ระบบ Ticket`,'กดปุ่มด้านล่างเพื่อติดต่อทีมงาน'),
+        row(new ButtonBuilder().setCustomId('ticket_open').setLabel('เปิด Ticket').setEmoji(btnEmoji('ticket')).setStyle(ButtonStyle.Primary)),
     ];
 }
 
@@ -274,18 +364,18 @@ function buildTicketChannelComponents(userMention, supportRoleId) {
         (supportRoleId ? `<@&${supportRoleId}>\n` : '') +
         'ทีมงานจะเข้ามาช่วยเหลือคุณโดยเร็วที่สุด กรุณาอธิบายปัญหาหรือคำขอของคุณ';
     return [
-        panelContainer(`Ticket ของ ${userMention}`, desc),
+        panelContainer(`${E('ticket')} Ticket ของ ${userMention}`, desc),
         row(
-            new ButtonBuilder().setCustomId('ticket_claim').setLabel('รับเรื่อง').setEmoji('🙋').setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId('ticket_close').setLabel('ปิด Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId('ticket_claim').setLabel('รับเรื่อง').setEmoji(btnEmoji('staff')).setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId('ticket_close').setLabel('ปิด Ticket').setEmoji(btnEmoji('privacy')).setStyle(ButtonStyle.Danger),
         ),
     ];
 }
 
 function buildConfessPanelComponents() {
     return [
-        panelContainer('ฝากบอก', 'กดปุ่มด้านล่างเพื่อฝากบอกแบบไม่ระบุตัวตน ข้อความของคุณจะไม่แสดงชื่อผู้ส่ง'),
-        row(new ButtonBuilder().setCustomId('confess_open_modal').setLabel('ฝากบอก').setEmoji('🤫').setStyle(ButtonStyle.Primary)),
+        panelContainer(`${E('announce')} ฝากบอก`,'กดปุ่มด้านล่างเพื่อฝากบอกแบบไม่ระบุตัวตน ข้อความของคุณจะไม่แสดงชื่อผู้ส่ง'),
+        row(new ButtonBuilder().setCustomId('confess_open_modal').setLabel('ฝากบอก').setEmoji(btnEmoji('announce')).setStyle(ButtonStyle.Primary)),
     ];
 }
 
@@ -300,7 +390,7 @@ function buildProvinceRoleComponents() {
                 .addOptions(group.map((p) => ({ label: p, value: p }))),
         ),
     );
-    return [panelContainer('เลือกยศจังหวัดของคุณ', 'เลือกจังหวัดที่ต้องการจากเมนูด้านล่าง (เลือกได้จากทุกกลุ่ม)'), ...rows];
+    return [panelContainer(`${E('web')} เลือกยศจังหวัดของคุณ`,'เลือกจังหวัดที่ต้องการจากเมนูด้านล่าง (เลือกได้จากทุกกลุ่ม)'), ...rows];
 }
 
 /* ------------------------------------------------------------------ */
@@ -321,9 +411,10 @@ function getProgressState(guildId, userId) {
     };
 }
 
-function toggleButton(customId, label, enabled) {
+function toggleButton(customId, label, enabled, emojiKey) {
     return new ButtonBuilder()
         .setCustomId(customId)
+        .setEmoji(btnEmoji(emojiKey))
         .setLabel(`${label}: ${enabled ? 'เปิด' : 'ปิด'}`)
         .setStyle(enabled ? ButtonStyle.Success : ButtonStyle.Secondary);
 }
@@ -332,30 +423,32 @@ function buildProgressComponents(state) {
     const statusText = state.tracking ? '🟢 กำลังติดตาม' : '⚪ ยังไม่ได้เริ่มติดตาม';
 
     const settings = panelContainer(
-        'แผงติดตามความคืบหน้า',
+        `${E('steps')} แผงติดตามความคืบหน้า`,
         '**แจ้งเตือนรายวัน**\nส่งข้อความแจ้งเตือนทาง DM หาคุณทุกวัน\n\n' +
             '**แจ้งเตือนเมื่อรับรางวัลได้**\nบอทจะทักคุณทันทีที่ถึงรอบรับรางวัลถัดไป',
     );
     const settingsRow = row(
-        toggleButton('progress_toggle_daily', 'แจ้งเตือนรายวัน', state.dailyReminder),
-        toggleButton('progress_toggle_claim', 'แจ้งเตือนรับรางวัล', state.claimNotify),
+        toggleButton('progress_toggle_daily', 'แจ้งเตือนรายวัน', state.dailyReminder, 'pings'),
+        toggleButton('progress_toggle_claim', 'แจ้งเตือนรับรางวัล', state.claimNotify, 'giveaway'),
     );
 
     const stats = panelContainer(
-        'สถิติกิจกรรม',
+        `${E('data')} สถิติกิจกรรม`,
         `สถานะ: **${statusText}**\n` +
             `แต้มที่เก็บได้ทั้งหมด: **${state.pointsCollected}**\n` +
             `XP ที่ได้รับทั้งหมด: **${state.xpEarned}**\n` +
-            `Webhook: ${state.webhookUrl ? '✅ ตั้งค่าแล้ว' : '❌ ยังไม่ได้ตั้งค่า'}`,
+            `Webhook: ${state.webhookUrl ? `${E('check')} ตั้งค่าแล้ว` : '❌ ยังไม่ได้ตั้งค่า'}`,
     );
     const statsRow = row(
         new ButtonBuilder()
             .setCustomId('progress_toggle_tracking')
+            .setEmoji(btnEmoji('bolt'))
             .setLabel(state.tracking ? 'หยุดติดตาม' : 'เริ่มติดตาม')
             .setStyle(state.tracking ? ButtonStyle.Danger : ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('progress_set_webhook').setLabel('ตั้งค่า Webhook').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('progress_set_webhook').setEmoji(btnEmoji('link')).setLabel('ตั้งค่า Webhook').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
             .setCustomId('progress_test_webhook')
+            .setEmoji(btnEmoji('check'))
             .setLabel('ทดสอบ Webhook')
             .setStyle(ButtonStyle.Secondary)
             .setDisabled(!state.webhookUrl),
@@ -615,7 +708,7 @@ const commandHandlers = {
 
         const section = new SectionBuilder()
             .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`### ${client.user.username}`),
+                new TextDisplayBuilder().setContent(`### ${E('info')} ${client.user.username}`),
                 new TextDisplayBuilder().setContent(
                     `เวอร์ชันบอท: \`${BOT_VERSION}\`\n` +
                         `เซิร์ฟเวอร์ทั้งหมด: **${client.guilds.cache.size}**\n` +
@@ -637,7 +730,7 @@ const commandHandlers = {
 
         const section = new SectionBuilder()
             .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`### ${guild.name}`),
+                new TextDisplayBuilder().setContent(`### ${E('community')} ${guild.name}`),
                 new TextDisplayBuilder().setContent(
                     `เจ้าของ: <@${guild.ownerId}>\n` +
                         `สมาชิกทั้งหมด: **${guild.memberCount}**\n` +
@@ -664,7 +757,7 @@ const commandHandlers = {
 
         const section = new SectionBuilder()
             .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`### ${member.user.tag}`),
+                new TextDisplayBuilder().setContent(`### ${E('staff')} ${member.user.tag}`),
                 new TextDisplayBuilder().setContent(
                     `ID: \`${member.id}\`\n` +
                         `เข้าเซิร์ฟเวอร์เมื่อ: <t:${Math.floor(member.joinedTimestamp / 1000)}:R>\n` +
@@ -690,7 +783,7 @@ const commandHandlers = {
         const enabled = interaction.options.getString('state', true) === 'on';
         storage.setValue(interaction.guildId, 'ban_system_enabled', enabled);
         await interaction.reply(
-            statusReply('ระบบแบน', `ระบบแบนสมาชิกตอนนี้: **${enabled ? 'เปิดใช้งาน ✅' : 'ปิดใช้งาน ❌'}**`),
+            statusReply('ระบบแบน', `ระบบแบนสมาชิกตอนนี้: **${enabled ? `เปิดใช้งาน ${E('check')}` : 'ปิดใช้งาน ❌'}**`),
         );
     },
 
@@ -875,7 +968,7 @@ const commandHandlers = {
     async embedsystem(interaction) {
         if (await denyIfMissingPerm(interaction, PermissionFlagsBits.ManageGuild)) return;
         const container = panelContainer(
-            'ป้องกันการใช้แอปภายนอก (External Apps) ในห้องนี้',
+            `${E('policy')} ป้องกันการใช้แอปภายนอก (External Apps) ในห้องนี้`,
             '1. ไปที่ **ตั้งค่าห้อง (Edit Channel)** ของห้องที่ต้องการ\n' +
                 '2. เลือกแท็บ **สิทธิ์ (Permissions)**\n' +
                 '3. เพิ่มยศหรือ `@everyone` แล้วปิดสิทธิ์ **Use External Apps**\n' +
@@ -1030,7 +1123,7 @@ async function handleButton(interaction) {
         const role = interaction.guild.roles.cache.get(roleId);
         if (!role) return interaction.reply({ content: 'ไม่พบยศยืนยันตัวตน กรุณาติดต่อแอดมิน', flags: MessageFlags.Ephemeral });
         if (interaction.member.roles.cache.has(role.id)) {
-            return interaction.reply({ content: 'คุณยืนยันตัวตนแล้ว ✅', flags: MessageFlags.Ephemeral });
+            return interaction.reply({ content: `คุณยืนยันตัวตนแล้ว ${E('check')}`, flags: MessageFlags.Ephemeral });
         }
         await interaction.member.roles.add(role, 'ยืนยันตัวตนผ่านระบบ');
         return interaction.reply({ content: 'ยืนยันตัวตนสำเร็จ ยินดีต้อนรับ! 🎉', flags: MessageFlags.Ephemeral });
@@ -1214,7 +1307,7 @@ async function handleModal(interaction) {
         storage.setValue(interaction.guildId, 'confess_counter', number);
 
         const text = interaction.fields.getTextInputValue('confess_text');
-        const container = panelContainer(`ฝากบอก #${number}`, text);
+        const container = panelContainer(`${E('announce')} ฝากบอก #${number}`, text);
         await channel.send({ components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } });
         return interaction.reply({ content: 'ส่งข้อความของคุณแบบไม่ระบุตัวตนแล้ว ✅', flags: MessageFlags.Ephemeral });
     }
@@ -1277,6 +1370,16 @@ async function handleModal(interaction) {
 client.once(Events.ClientReady, async () => {
     console.log(`[Bot] Logged in as ${client.user.tag}`);
     client.user.setPresence({ activities: [{ name: '/help', type: ActivityType.Watching }], status: 'online' });
+
+    // Load this application's custom emojis (oh_*) and resolve them by name
+    try {
+        const emojis = await client.application.emojis.fetch();
+        for (const em of emojis.values()) appEmojis.set(em.name, { id: em.id, name: em.name, animated: em.animated });
+        const missing = Object.keys(EMOJI_IDS).filter((k) => !appEmojis.has(`oh_${k}`));
+        console.log(`[Bot] Loaded ${emojis.size} application emojis` + (missing.length ? ` (not found, using fallback: ${missing.join(', ')})` : ''));
+    } catch (err) {
+        console.warn('[Bot] Could not fetch application emojis, using built-in IDs:', err.message);
+    }
 
     try {
         const rest = new REST().setToken(TOKEN);
