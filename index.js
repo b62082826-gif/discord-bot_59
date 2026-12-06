@@ -49,7 +49,7 @@ import {
     MediaGalleryItemBuilder,
 } from 'discord.js';
 
-import { DefaultWebSocketManagerOptions } from '@discordjs/ws';
+import { createRequire } from 'node:module';
 import { joinVoiceChannel, getVoiceConnection, VoiceConnectionStatus } from '@discordjs/voice';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -682,7 +682,13 @@ const commandBuilders = [
 /* ------------------------------------------------------------------ */
 
 // แสดงไอคอน VR (ต้องตั้งก่อน client.login)
+// discord.js โหลด @discordjs/ws แบบ require จึงต้องแก้ตัวเดียวกัน
+const require = createRequire(import.meta.url);
+const { DefaultWebSocketManagerOptions } = require(
+    require.resolve('@discordjs/ws', { paths: [require.resolve('discord.js')] }),
+);
 DefaultWebSocketManagerOptions.identifyProperties.browser = 'Discord VR';
+console.log('[VR] identify browser =', DefaultWebSocketManagerOptions.identifyProperties.browser);
 
 const client = new Client({
     intents: [
