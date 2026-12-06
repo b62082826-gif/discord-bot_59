@@ -1379,7 +1379,20 @@ async function handleModal(interaction) {
 
 client.once(Events.ClientReady, async () => {
     console.log(`[Bot] Logged in as ${client.user.tag}`);
-    client.user.setPresence({ activities: [{ name: '/help', type: ActivityType.Watching }], status: 'online' });
+    const updateStatus = () => {
+        const servers = client.guilds.cache.size;
+        const users = client.guilds.cache.reduce((sum, g) => sum + (g.memberCount || 0), 0);
+        client.user.setPresence({
+            status: 'online',
+            activities: [{
+                type: ActivityType.Watching,
+                name: `[ 🌎 Servers: ${servers.toLocaleString('en-US')} | 🥳 User: ${users.toLocaleString('en-US')} ]`,
+                state: 'ความพ่ายแพ้เป็นครูที่สอนให้เราก้าว',
+            }],
+        });
+    };
+    updateStatus();
+    setInterval(updateStatus, 5 * 60 * 1000); // อัปเดตทุก 5 นาที
 
     // Load this application's custom emojis (oh_*) and resolve them by name
     try {
