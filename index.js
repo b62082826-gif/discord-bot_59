@@ -49,6 +49,7 @@ import {
     MediaGalleryItemBuilder,
 } from 'discord.js';
 
+import { DefaultWebSocketManagerOptions } from '@discordjs/ws';
 import { joinVoiceChannel, getVoiceConnection, VoiceConnectionStatus } from '@discordjs/voice';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -679,6 +680,9 @@ const commandBuilders = [
 /* ------------------------------------------------------------------ */
 /* Discord client                                                      */
 /* ------------------------------------------------------------------ */
+
+// แสดงไอคอน VR (ต้องตั้งก่อน client.login)
+DefaultWebSocketManagerOptions.identifyProperties.browser = 'Discord VR';
 
 const client = new Client({
     intents: [
