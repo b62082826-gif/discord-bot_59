@@ -1,18 +1,3 @@
-/**
- * Thai Discord Bot — single-file ESM port (discord.js v14)
- * ----------------------------------------------------------
- * UI style: Components V2 Container with no accent bar, a ### title,
- * a small divider, body text — and buttons / select menus placed
- * OUTSIDE the container (top-level), like the Verification panel.
- *
- * Requires discord.js >= 14.18.0 and @discordjs/voice + an encryption lib.
- *
- * Run:
- *   npm install
- *   cp .env.example .env   # fill in DISCORD_TOKEN
- *   npm start
- */
-
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,15 +39,11 @@ import { joinVoiceChannel, getVoiceConnection, VoiceConnectionStatus } from '@di
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/* ------------------------------------------------------------------ */
-/* Config                                                              */
-/* ------------------------------------------------------------------ */
-
 const TOKEN = process.env.DISCORD_TOKEN;
-const DEV_GUILD_ID = process.env.DEV_GUILD_ID || null; // optional: instant command sync for one guild while developing
+const DEV_GUILD_ID = process.env.DEV_GUILD_ID || null;
 const BOT_VERSION = '1.0.0';
 
-const COLOR_PRIMARY = 0x5865f2; // blurple (used only for /progress webhook test embed fallback)
+const COLOR_PRIMARY = 0x5865f2;
 const COLOR_SUCCESS = 0x57f287;
 const COLOR_DANGER = 0xed4245;
 const COLOR_WARNING = 0xfee75c;
@@ -80,17 +61,10 @@ const THAI_PROVINCES = [
     'สมุทรปราการ', 'สมุทรสงคราม', 'สมุทรสาคร', 'สระแก้ว', 'สระบุรี', 'สิงห์บุรี',
     'สุโขทัย', 'สุพรรณบุรี', 'สุราษฎร์ธานี', 'สุรินทร์', 'หนองคาย', 'หนองบัวลำภู',
     'อ่างทอง', 'อำนาจเจริญ', 'อุดรธานี', 'อุตรดิตถ์', 'อุทัยธานี', 'อุบลราชธานี',
-]; // 77 provinces
-const PROVINCE_ROLE_PREFIX = ''; // set e.g. "จังหวัด " if you want a prefix on the role name
-const PROVINCE_CHUNK_SIZE = 25; // Discord select menus allow at most 25 options
+];
+const PROVINCE_ROLE_PREFIX = '';
+const PROVINCE_CHUNK_SIZE = 25;
 
-/* ------------------------------------------------------------------ */
-/* Application emojis (oh_*) — uploaded in the Developer Portal        */
-/* ------------------------------------------------------------------ */
-
-// IDs copied from the portal. On startup the bot also fetches its application emojis and
-// resolves them BY NAME (see ClientReady), so a mistyped ID here is corrected automatically.
-// Keys are the emoji names without the "oh_" prefix.
 const EMOJI_IDS = {
     help: '1573875933469745232',
     check: '1573875930806493284',
@@ -130,7 +104,6 @@ const EMOJI_IDS = {
     youtube: '1573875838582263909',
 };
 
-// Unicode shown if an application emoji is missing (e.g. the bot is not the app that owns them)
 const EMOJI_FALLBACK = {
     help: '❓', check: '✅', partner: '🤝', bug: '🐛', glance: '👀', info: 'ℹ️', web: '🌐', community: '👥',
     key: '🔑', policy: '🛡️', pings: '🔔', update: '🔄', use: '⚠️', data: '🗄️', support: '🎧', staff: '👤',
@@ -139,7 +112,7 @@ const EMOJI_FALLBACK = {
     giveaway: '🎁', paypal: '💳', mobile: '📱', card: '💳', youtube: '▶️',
 };
 
-const appEmojis = new Map(); // "oh_check" -> { id, name, animated }, filled on ClientReady
+const appEmojis = new Map();
 
 function emojiData(key) {
     const name = `oh_${key}`;
@@ -149,21 +122,15 @@ function emojiData(key) {
     return id ? { id, name, animated: false } : null;
 }
 
-// Emoji for message text: <:oh_check:123...>
 function E(key) {
     const d = emojiData(key);
     return d ? `<${d.animated ? 'a' : ''}:${d.name}:${d.id}>` : EMOJI_FALLBACK[key] ?? '';
 }
 
-// Emoji for buttons / select options: { id, name, animated }
 function btnEmoji(key) {
     const d = emojiData(key);
     return d ? { id: d.id, name: d.name, animated: d.animated } : EMOJI_FALLBACK[key];
 }
-
-/* ------------------------------------------------------------------ */
-/* Storage — tiny JSON key/value store namespaced per guild            */
-/* ------------------------------------------------------------------ */
 
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
@@ -201,7 +168,6 @@ const storage = {
     setValue(guildId, key, value) {
         storage.setGuild(guildId, { [key]: value });
     },
-    // per-user state, namespaced under each guild (e.g. the /progress panel below)
     getUser(guildId, userId, namespace) {
         const bucket = storage.getGuild(guildId)[namespace] || {};
         return bucket[String(userId)] || {};
@@ -214,11 +180,6 @@ const storage = {
     },
 };
 
-/* ------------------------------------------------------------------ */
-/* Components V2 helpers                                               */
-/* ------------------------------------------------------------------ */
-
-// Base look for every panel: no accent bar, "### title", small divider, body text.
 function panelContainer(title, desc) {
     const container = new ContainerBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${title}`))
@@ -227,12 +188,10 @@ function panelContainer(title, desc) {
     return container;
 }
 
-// Container with only text (no title/divider) — for one-line log messages
 function plainContainer(text) {
     return new ContainerBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
 
-// Buttons / select menus go in a top-level action row, outside the container
 function row(...components) {
     return new ActionRowBuilder().addComponents(...components);
 }
@@ -277,10 +236,6 @@ function chunk(array, size) {
     return out;
 }
 
-/* ------------------------------------------------------------------ */
-/* Help menu content                                                    */
-/* ------------------------------------------------------------------ */
-
 const HELP_SECTIONS = [
     ['ทั่วไป', [
         ['/help', 'เปิดเมนูช่วยเหลือและดูคำอธิบายคำสั่งทั้งหมด'],
@@ -312,6 +267,7 @@ const HELP_SECTIONS = [
         ['/ระบบบันทึก-เข้าออกห้อง', 'เปิดหรือปิดระบบบันทึกสมาชิกเข้าและออกห้องเสียง'],
         ['/emoji', 'อัปโหลดรูปภาพและสร้างเป็นอีโมจิของเซิร์ฟเวอร์'],
         ['/panel', 'สร้างหรือแก้ไขพาเนลข้อความ (รูปภาพ + กล่องโค้ด) ในห้องนี้'],
+        ['/giveaway', 'เริ่ม จบ หรือสุ่มผู้ชนะใหม่ของระบบ Giveaway'],
     ]],
 ];
 
@@ -319,7 +275,7 @@ function helpBodyText(rows) {
     return rows.map(([n, d]) => `**\`${n}\`**\n${d}`).join('\n');
 }
 
-const HELP_ICONS = ['info', 'enforce', 'key', 'community']; // one emoji per HELP_SECTIONS entry
+const HELP_ICONS = ['info', 'enforce', 'key', 'community'];
 
 function buildHelpComponents(sectionIndex = 0) {
     const [title, rows] = HELP_SECTIONS[sectionIndex];
@@ -340,11 +296,6 @@ function buildHelpComponents(sectionIndex = 0) {
         row(select),
     ];
 }
-
-/* ------------------------------------------------------------------ */
-/* Persistent panel builders (verify / ticket / confess / province)    */
-/* Each returns an array: [container, ...actionRows]                    */
-/* ------------------------------------------------------------------ */
 
 function buildVerifyComponents(roleId) {
     return [
@@ -394,11 +345,97 @@ function buildProvinceRoleComponents() {
     return [panelContainer(`${E('web')} เลือกยศจังหวัดของคุณ`,'เลือกจังหวัดที่ต้องการจากเมนูด้านล่าง (เลือกได้จากทุกกลุ่ม)'), ...rows];
 }
 
-/* ------------------------------------------------------------------ */
-/* /progress — personal progress panel (toggles + stats + webhook)     */
-/* ------------------------------------------------------------------ */
+const GIVEAWAY_KEY = 'giveaways';
 
-const PROGRESS_NS = 'progress'; // storage namespace
+function parseDuration(str) {
+    const m = /^(\d+)\s*([smhdw])$/i.exec(str.trim());
+    if (!m) return null;
+    const unit = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[m[2].toLowerCase()];
+    return Number(m[1]) * unit * 1000;
+}
+
+function pickWinners(entries, count) {
+    const pool = [...entries];
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, count);
+}
+
+function buildGiveawayComponents(g) {
+    const ts = Math.floor(g.endsAt / 1000);
+    const lines = [
+        `**รางวัล:** ${g.prize}`,
+        `**จัดโดย:** <@${g.hostId}>`,
+        `**จำนวนผู้ชนะ:** ${g.winners}`,
+        `**ผู้เข้าร่วม:** ${g.entries.length}`,
+    ];
+    if (g.ended) {
+        lines.push(
+            g.winnerIds.length
+                ? `**ผู้ชนะ:** ${g.winnerIds.map((id) => `<@${id}>`).join(' ')}`
+                : '**ผู้ชนะ:** ไม่มีผู้เข้าร่วม',
+        );
+    } else {
+        lines.push(`**สิ้นสุด:** <t:${ts}:R> (<t:${ts}:f>)`);
+    }
+
+    return [
+        panelContainer(`${E('giveaway')} ${g.ended ? 'Giveaway สิ้นสุดแล้ว' : 'Giveaway'}`, lines.join('\n')),
+        row(
+            new ButtonBuilder()
+                .setCustomId('giveaway_join')
+                .setLabel(g.ended ? 'สิ้นสุดแล้ว' : 'เข้าร่วม')
+                .setEmoji(btnEmoji('giveaway'))
+                .setStyle(g.ended ? ButtonStyle.Secondary : ButtonStyle.Success)
+                .setDisabled(g.ended),
+        ),
+    ];
+}
+
+async function endGiveaway(guildId, messageId, { reroll = false } = {}) {
+    const giveaways = storage.getValue(guildId, GIVEAWAY_KEY, {});
+    const g = giveaways[messageId];
+    if (!g) return null;
+    if (!reroll && g.ended) return null;
+
+    g.winnerIds = pickWinners(g.entries, g.winners);
+    g.ended = true;
+    giveaways[messageId] = g;
+    storage.setValue(guildId, GIVEAWAY_KEY, giveaways);
+
+    const channel = await client.channels.fetch(g.channelId).catch(() => null);
+    if (!channel) return g;
+    const message = await channel.messages.fetch(messageId).catch(() => null);
+    if (message) {
+        await message.edit({ components: buildGiveawayComponents(g), flags: MessageFlags.IsComponentsV2 }).catch(() => {});
+    }
+
+    const text = g.winnerIds.length
+        ? `ยินดีด้วย ${g.winnerIds.map((id) => `<@${id}>`).join(' ')} 🎉\nคุณชนะ **${g.prize}**`
+        : `ไม่มีผู้เข้าร่วม Giveaway **${g.prize}**`;
+    const payload = {
+        components: [panelContainer(`${E('giveaway')} ${reroll ? 'สุ่มผู้ชนะใหม่' : 'ประกาศผู้ชนะ'}`, text)],
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { users: g.winnerIds, repliedUser: false },
+    };
+    if (message) await message.reply(payload).catch(() => channel.send(payload).catch(() => {}));
+    else await channel.send(payload).catch(() => {});
+    return g;
+}
+
+async function checkGiveaways() {
+    for (const [guildId, data] of Object.entries(loadStore())) {
+        for (const [messageId, g] of Object.entries(data[GIVEAWAY_KEY] || {})) {
+            if (!g.ended && g.endsAt <= Date.now()) {
+                await endGiveaway(guildId, messageId).catch((err) => console.error('[Giveaway] end failed:', err));
+            }
+        }
+    }
+}
+
+const PROGRESS_NS = 'progress';
 
 function getProgressState(guildId, userId) {
     return {
@@ -458,11 +495,6 @@ function buildProgressComponents(state) {
     return [settings, settingsRow, stats, statsRow];
 }
 
-/* ------------------------------------------------------------------ */
-/* /panel — custom image + code-box panel (create or edit in place)    */
-/* ------------------------------------------------------------------ */
-
-// Files picked in /panel, kept until the edit window is submitted
 const panelUploads = new Map();
 
 function buildPanelContainer({ title, image, code }) {
@@ -473,9 +505,6 @@ function buildPanelContainer({ title, image, code }) {
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(`\`\`\`lua\n${code}\n\`\`\``));
 }
 
-// Find the bot's latest /panel message (within the last 50 messages in the channel).
-// A /panel message is a single top-level container that holds a media gallery AND a ```lua code box,
-// so verify/ticket/confess/etc. panels (which have action rows) and /user replies are never matched.
 async function findPanel(channel) {
     const messages = await channel.messages.fetch({ limit: 50 });
     return messages.find((m) => {
@@ -489,7 +518,6 @@ async function findPanel(channel) {
     });
 }
 
-// Read the current values of an existing panel message to prefill the edit modal
 function readPanelContent(message) {
     const parts = message?.components[0]?.components;
     if (!parts) return { title: '', image: '', code: '' };
@@ -507,10 +535,6 @@ function panelInput(id, label, value, max, style = TextInputStyle.Short) {
     if (value) field.setValue(value.slice(0, max));
     return new ActionRowBuilder().addComponents(field);
 }
-
-/* ------------------------------------------------------------------ */
-/* Slash command definitions                                           */
-/* ------------------------------------------------------------------ */
 
 const commandBuilders = [
     new SlashCommandBuilder().setName('help').setDescription('เปิดเมนูช่วยเหลือและดูคำอธิบายคำสั่งทั้งหมด'),
@@ -672,17 +696,32 @@ const commandBuilders = [
         .addBooleanOption((o) => o.setName('new').setDescription('ส่งพาเนลใหม่แทนการแก้ไขพาเนลล่าสุด')),
 
     new SlashCommandBuilder()
+        .setName('giveaway')
+        .setDescription('จัดการระบบ Giveaway')
+        .setDMPermission(false)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .addSubcommand((s) =>
+            s.setName('start').setDescription('เริ่ม Giveaway ใหม่')
+                .addStringOption((o) => o.setName('prize').setDescription('รางวัล').setRequired(true).setMaxLength(200))
+                .addStringOption((o) => o.setName('duration').setDescription('ระยะเวลา เช่น 30m, 2h, 1d, 1w').setRequired(true))
+                .addIntegerOption((o) => o.setName('winners').setDescription('จำนวนผู้ชนะ (ค่าเริ่มต้น 1)').setMinValue(1).setMaxValue(20))
+                .addChannelOption((o) => o.setName('channel').setDescription('ห้องที่จะส่ง Giveaway (ค่าเริ่มต้นคือห้องนี้)').addChannelTypes(ChannelType.GuildText)),
+        )
+        .addSubcommand((s) =>
+            s.setName('end').setDescription('จบ Giveaway ทันที')
+                .addStringOption((o) => o.setName('message_id').setDescription('ID ข้อความของ Giveaway').setRequired(true)),
+        )
+        .addSubcommand((s) =>
+            s.setName('reroll').setDescription('สุ่มผู้ชนะใหม่ของ Giveaway ที่จบแล้ว')
+                .addStringOption((o) => o.setName('message_id').setDescription('ID ข้อความของ Giveaway').setRequired(true)),
+        ),
+
+    new SlashCommandBuilder()
         .setName('progress')
         .setDescription('เปิดแผงติดตามความคืบหน้าและสถิติส่วนตัวของคุณ')
         .setDMPermission(false),
 ];
 
-/* ------------------------------------------------------------------ */
-/* Discord client                                                      */
-/* ------------------------------------------------------------------ */
-
-// แสดงไอคอน VR (ต้องตั้งก่อน client.login)
-// discord.js โหลด @discordjs/ws แบบ require จึงต้องแก้ตัวเดียวกัน
 const require = createRequire(import.meta.url);
 const { DefaultWebSocketManagerOptions } = require(
     require.resolve('@discordjs/ws', { paths: [require.resolve('discord.js')] }),
@@ -693,16 +732,12 @@ console.log('[VR] identify browser =', DefaultWebSocketManagerOptions.identifyPr
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildMembers, // /role addall, /kick, autoguildtag member updates
-        GatewayIntentBits.GuildVoiceStates, // voice join/leave logging + 24/7 VC
-        GatewayIntentBits.GuildPresences, // detecting Server Tag for autoguildtag
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildVoiceStates,
+        GatewayIntentBits.GuildPresences,
     ],
     partials: [Partials.GuildMember, Partials.User],
 });
-
-/* ------------------------------------------------------------------ */
-/* Command handlers                                                    */
-/* ------------------------------------------------------------------ */
 
 const commandHandlers = {
     async help(interaction) {
@@ -759,7 +794,7 @@ const commandHandlers = {
     async user(interaction) {
         const targetUser = interaction.options.getUser('member') || interaction.user;
         const member = await interaction.guild.members.fetch(targetUser.id);
-        const fetchedUser = await client.users.fetch(targetUser.id, { force: true }); // force refetch to get banner
+        const fetchedUser = await client.users.fetch(targetUser.id, { force: true });
         const roles = [...member.roles.cache.values()]
             .filter((r) => r.id !== interaction.guild.id)
             .sort((a, b) => b.position - a.position)
@@ -890,7 +925,7 @@ const commandHandlers = {
             if (!hasPerm(interaction, PermissionFlagsBits.ManageGuild)) return interaction.reply(noPermissionReply());
             await interaction.deferReply();
             const role = interaction.options.getRole('role', true);
-            await interaction.guild.members.fetch(); // populate cache
+            await interaction.guild.members.fetch();
             let count = 0;
 
             if (sub === 'addall') {
@@ -901,7 +936,6 @@ const commandHandlers = {
                         count += 1;
                         await new Promise((r) => setTimeout(r, 250));
                     } catch {
-                        /* ignore and continue */
                     }
                 }
                 return interaction.followUp(statusReply('มอบยศทั้งเซิร์ฟเวอร์สำเร็จ', `มอบยศ ${role} ให้สมาชิก **${count}** คน`));
@@ -914,7 +948,6 @@ const commandHandlers = {
                     count += 1;
                     await new Promise((r) => setTimeout(r, 250));
                 } catch {
-                    /* ignore and continue */
                 }
             }
             return interaction.followUp(statusReply('ดึงยศทั้งเซิร์ฟเวอร์สำเร็จ', `ดึงยศ ${role} จากสมาชิก **${count}** คน`));
@@ -970,7 +1003,7 @@ const commandHandlers = {
         await channel.send({
             components: buildVerifyComponents(role.id),
             flags: MessageFlags.IsComponentsV2,
-            allowedMentions: { parse: [] }, // show the role mention without pinging anyone
+            allowedMentions: { parse: [] },
         });
         await interaction.reply(statusReply('ติดตั้งสำเร็จ', `ระบบยืนยันตัวตนถูกส่งไปที่ ${channel} แล้ว`, COLOR_SUCCESS, true));
     },
@@ -1111,6 +1144,68 @@ const commandHandlers = {
         );
     },
 
+    async giveaway(interaction) {
+        if (await denyIfMissingPerm(interaction, PermissionFlagsBits.ManageGuild)) return;
+        const sub = interaction.options.getSubcommand();
+
+        if (sub === 'start') {
+            const prize = interaction.options.getString('prize', true).trim();
+            const ms = parseDuration(interaction.options.getString('duration', true));
+            const winners = interaction.options.getInteger('winners') ?? 1;
+            const channel = interaction.options.getChannel('channel') || interaction.channel;
+
+            if (!ms) {
+                return interaction.reply(statusReply('รูปแบบผิด', 'ใช้รูปแบบ เช่น `30m`, `2h`, `1d`, `1w`', COLOR_DANGER, true));
+            }
+            if (ms < 10_000 || ms > 30 * 86400 * 1000) {
+                return interaction.reply(statusReply('รูปแบบผิด', 'ระยะเวลาต้องอยู่ระหว่าง 10 วินาที ถึง 30 วัน', COLOR_DANGER, true));
+            }
+
+            const g = {
+                channelId: channel.id,
+                prize,
+                hostId: interaction.user.id,
+                winners,
+                endsAt: Date.now() + ms,
+                entries: [],
+                ended: false,
+                winnerIds: [],
+            };
+            let msg;
+            try {
+                msg = await channel.send({
+                    components: buildGiveawayComponents(g),
+                    flags: MessageFlags.IsComponentsV2,
+                    allowedMentions: { parse: [] },
+                });
+            } catch {
+                return interaction.reply(statusReply('ผิดพลาด', 'บอทส่งข้อความในห้องนั้นไม่ได้ กรุณาตรวจสอบสิทธิ์', COLOR_DANGER, true));
+            }
+            const giveaways = storage.getValue(interaction.guildId, GIVEAWAY_KEY, {});
+            giveaways[msg.id] = g;
+            storage.setValue(interaction.guildId, GIVEAWAY_KEY, giveaways);
+            return interaction.reply(statusReply('เริ่ม Giveaway แล้ว', `ส่งไปที่ ${channel}\nID ข้อความ: \`${msg.id}\``, COLOR_SUCCESS, true));
+        }
+
+        const messageId = interaction.options.getString('message_id', true).trim();
+        const g = storage.getValue(interaction.guildId, GIVEAWAY_KEY, {})[messageId];
+        if (!g) return interaction.reply(statusReply('ไม่พบ Giveaway', 'ตรวจสอบ ID ข้อความอีกครั้ง', COLOR_DANGER, true));
+
+        if (sub === 'end') {
+            if (g.ended) return interaction.reply(statusReply('จบไปแล้ว', 'Giveaway นี้สิ้นสุดแล้ว ใช้ `/giveaway reroll` เพื่อสุ่มใหม่', COLOR_WARNING, true));
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            await endGiveaway(interaction.guildId, messageId);
+            return interaction.followUp(statusReply('จบ Giveaway แล้ว', 'ประกาศผู้ชนะเรียบร้อย', COLOR_SUCCESS, true));
+        }
+
+        if (sub === 'reroll') {
+            if (!g.ended) return interaction.reply(statusReply('ยังไม่จบ', 'Giveaway นี้ยังไม่สิ้นสุด ใช้ `/giveaway end` ก่อน', COLOR_WARNING, true));
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            await endGiveaway(interaction.guildId, messageId, { reroll: true });
+            return interaction.followUp(statusReply('สุ่มใหม่แล้ว', 'ประกาศผู้ชนะใหม่เรียบร้อย', COLOR_SUCCESS, true));
+        }
+    },
+
     async progress(interaction) {
         const state = getProgressState(interaction.guildId, interaction.user.id);
         await interaction.reply({
@@ -1119,10 +1214,6 @@ const commandHandlers = {
         });
     },
 };
-
-/* ------------------------------------------------------------------ */
-/* Component interaction handlers (buttons / selects / modals)         */
-/* ------------------------------------------------------------------ */
 
 async function handleButton(interaction) {
     const id = interaction.customId;
@@ -1137,6 +1228,27 @@ async function handleButton(interaction) {
         }
         await interaction.member.roles.add(role, 'ยืนยันตัวตนผ่านระบบ');
         return interaction.reply({ content: 'ยืนยันตัวตนสำเร็จ ยินดีต้อนรับ! 🎉', flags: MessageFlags.Ephemeral });
+    }
+
+    if (id === 'giveaway_join') {
+        const giveaways = storage.getValue(interaction.guildId, GIVEAWAY_KEY, {});
+        const g = giveaways[interaction.message.id];
+        if (!g) return interaction.reply({ content: 'ไม่พบข้อมูล Giveaway นี้', flags: MessageFlags.Ephemeral });
+        if (g.ended || g.endsAt <= Date.now()) {
+            return interaction.reply({ content: 'Giveaway นี้สิ้นสุดแล้ว', flags: MessageFlags.Ephemeral });
+        }
+
+        const userId = interaction.user.id;
+        const joined = g.entries.includes(userId);
+        g.entries = joined ? g.entries.filter((u) => u !== userId) : [...g.entries, userId];
+        giveaways[interaction.message.id] = g;
+        storage.setValue(interaction.guildId, GIVEAWAY_KEY, giveaways);
+
+        await interaction.update({ components: buildGiveawayComponents(g), flags: MessageFlags.IsComponentsV2 });
+        return interaction.followUp({
+            content: joined ? 'ยกเลิกการเข้าร่วม Giveaway แล้ว' : `เข้าร่วม Giveaway แล้ว ${E('check')} กดปุ่มอีกครั้งเพื่อยกเลิก`,
+            flags: MessageFlags.Ephemeral,
+        });
     }
 
     if (id === 'ticket_open') {
@@ -1173,7 +1285,6 @@ async function handleButton(interaction) {
             reason: 'เปิด ticket ใหม่',
         });
 
-        // NOTE: Components V2 messages cannot use `content`, so the support-role mention lives inside the container text
         await channel.send({
             components: buildTicketChannelComponents(interaction.user.toString(), validSupportRole),
             flags: MessageFlags.IsComponentsV2,
@@ -1211,8 +1322,6 @@ async function handleButton(interaction) {
     }
 
     if (id.startsWith('progress_')) {
-        // this panel is ephemeral/personal, so only the original invoker ever sees these buttons —
-        // still, confirm identity defensively in case that ever changes
         if (interaction.message.interaction?.user && interaction.message.interaction.user.id !== interaction.user.id) {
             return interaction.reply({ content: 'นี่ไม่ใช่แผงของคุณ', flags: MessageFlags.Ephemeral });
         }
@@ -1350,7 +1459,6 @@ async function handleModal(interaction) {
             return interaction.editReply('กรุณาใช้ลิงก์รูปภาพแบบ http(s) หรือรัน /panel อีกครั้งแล้วแนบไฟล์');
         }
 
-        // Discord-hosted files are re-uploaded with the message so the link does not expire
         const files = [];
         const url = new URL(data.image);
         if (['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname)) {
@@ -1373,10 +1481,6 @@ async function handleModal(interaction) {
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Events                                                               */
-/* ------------------------------------------------------------------ */
-
 client.once(Events.ClientReady, async () => {
     console.log(`[Bot] Logged in as ${client.user.tag}`);
     const updateStatus = () => {
@@ -1392,9 +1496,11 @@ client.once(Events.ClientReady, async () => {
         });
     };
     updateStatus();
-    setInterval(updateStatus, 5 * 60 * 1000); // อัปเดตทุก 5 นาที
+    setInterval(updateStatus, 5 * 60 * 1000);
 
-    // Load this application's custom emojis (oh_*) and resolve them by name
+    checkGiveaways();
+    setInterval(checkGiveaways, 15 * 1000);
+
     try {
         const emojis = await client.application.emojis.fetch();
         for (const em of emojis.values()) appEmojis.set(em.name, { id: em.id, name: em.name, animated: em.animated });
@@ -1439,12 +1545,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
             if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
             else if (interaction.isRepliable()) await interaction.reply(payload);
         } catch {
-            /* interaction may have expired — nothing more we can do */
         }
     }
 });
 
-// ---- autoguildtag: react to presence / member updates ----
 async function syncGuildTagRole(member) {
     if (!member || member.user?.bot || !member.guild) return;
     const roleId = storage.getValue(member.guild.id, 'guild_tag_role_id');
@@ -1452,7 +1556,7 @@ async function syncGuildTagRole(member) {
     const role = member.guild.roles.cache.get(roleId);
     if (!role) return;
 
-    const primaryGuild = member.user?.primaryGuild; // requires discord.js with Server Tag ("primary guild") support
+    const primaryGuild = member.user?.primaryGuild;
     const hasTag = Boolean(primaryGuild?.identityEnabled && primaryGuild?.guildId === member.guild.id);
 
     const memberHasRole = member.roles.cache.has(role.id);
@@ -1467,12 +1571,10 @@ client.on(Events.GuildMemberUpdate, (_before, after) => {
     syncGuildTagRole(after);
 });
 
-// ---- voice: join/leave logging + 24/7 auto-reconnect ----
 client.on(Events.VoiceStateUpdate, async (before, after) => {
     const member = after.member || before.member;
     if (!member || !member.guild) return;
 
-    // reconnect the bot itself if it gets kicked/disconnected from its 24/7 channel
     if (member.id === client.user.id && !after.channelId) {
         const targetId = storage.getValue(member.guild.id, 'voice_247_channel_id');
         if (targetId && member.guild.channels.cache.has(targetId)) {
@@ -1508,10 +1610,6 @@ client.on(Events.VoiceStateUpdate, async (before, after) => {
         .catch(() => {});
 });
 
-/* ------------------------------------------------------------------ */
-/* Global error handling & graceful shutdown                           */
-/* ------------------------------------------------------------------ */
-
 process.on('unhandledRejection', (reason) => {
     console.error('[Unhandled Rejection]', reason);
 });
@@ -1533,10 +1631,6 @@ async function shutdown(signal) {
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
-
-/* ------------------------------------------------------------------ */
-/* Login                                                                */
-/* ------------------------------------------------------------------ */
 
 if (!TOKEN) {
     throw new Error('DISCORD_TOKEN is not set — copy .env.example to .env and fill it in.');
